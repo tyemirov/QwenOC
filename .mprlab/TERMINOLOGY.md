@@ -98,6 +98,10 @@ Give each term one meaning. Use the same term for the same concept in all docume
 - `correction round`: One model response and the language checks that examine it.
 - `protected literal`: Source text whose exact content the correction command retains.
 - `meaning marker`: A number, negative term, condition, or obligation term that the correction command compares.
+- `modal editor`: A modal that creates or changes application data.
+- `interface style`: The visual and navigation approach of an application or screen: `native` or `artistic`.
+- `navigation chrome`: The bars, toolbars, and controls that surround screen content and let the user move between screens.
+- `MPR Lab governance block`: The root `AGENTS.md` text between the `<!-- BEGIN MPRLAB-GOVERNANCE -->` and `<!-- END MPRLAB-GOVERNANCE -->` markers. The normalizer replaces this text.
 
 ## Repository Technical Nouns
 
