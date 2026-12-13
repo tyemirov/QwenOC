@@ -7,7 +7,7 @@ Git and GitHub workflow guidance for this repository. Use this guide whenever br
 ## Rules
 
 - Find the remote default branch and the open pull requests before you select a base or production branch.
-- The production branch is `master` unless the repo explicitly documents a different current branch.
+- Discover the remote default branch before selecting a base or production branch.
 - Use forward-only history. Do not rewrite, rebase, force-push, or amend published work.
 - Branch names use taxonomy prefixes: `feature/`, `improvement/`, `bugfix/`, `maintenance/`, or `blocked/`.
 - Keep one concrete issue or task per branch.
@@ -27,7 +27,11 @@ Git and GitHub workflow guidance for this repository. Use this guide whenever br
   Use this base and target also for work with no dependency on the latest open pull request.
 - If the repository has no open pull requests, start the new branch from the remote default branch.
   Set the remote default branch as the target branch of the new pull request.
-- Open pull requests only after necessary local validation passes or a concrete blocker is documented.
+- Create each pull request as ready for review. Never create a draft pull request.
+
+- Open pull requests after the applicable focused local checks pass. When a push or pull request starts full CI automatically, schedule that action at the selected final checkpoint. Honor a user instruction to skip CI before triggering a workflow.
+- Use passing relevant tests as validation, whether they ran locally or in the pull request.
+- Reuse passing results while the tested state remains unchanged.
 - A pull request description must summarize changed behavior and completed validation.
 - Keep release, publish, deploy, and production availability as separate statuses.
 
@@ -42,6 +46,8 @@ Git and GitHub workflow guidance for this repository. Use this guide whenever br
 ## Validation
 
 Before you finalize Git work, complete the applicable validation after the last change.
+Use the policy's [Validation](POLICY.md#validation) rule to select the relevant tests.
+Complete applicable independent reviews and selected CI gates before merge or completion.
 
 Use that result while the applicable files stay the same.
 

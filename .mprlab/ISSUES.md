@@ -170,7 +170,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   Requirements:
   - Cadence: run before release cuts and after merge bursts that change user-facing or operator-facing behavior.
   - Review README, ARCHITECTURE, PRD, CHANGELOG, docs, runbooks, setup guides, and local workflow notes for stale behavior or missing new contracts.
-  - Review changed English technical prose against `.mprlab/AGENTS.DOCS.md` and the official ASD-STE100 standard.
+  - Review changed English technical prose against `.mprlab/AGENTS.DOCS.md`. Use `.mprlab/AGENTS.STE.md` only for explicitly required formal compliance.
   - Add approved repository terms to `.mprlab/TERMINOLOGY.md`.
   - Update docs when closed issues changed durable behavior, public APIs, operator workflows, release semantics, or deployment expectations.
   - Remove or rewrite stale instructions instead of preserving obsolete alternatives.
@@ -182,10 +182,11 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Cross-references from archived issue history to durable docs when useful.
 
   Validation:
-  - Run the skill `prepare-ste-reference` script and use its verified official PDF.
-  - Run the skill `check-ste` script on each English technical document that changed.
-  - Review the changed text against Part 1 writing rules and the Part 2 dictionary.
-  - Confirm that the producing agent completed the review without end-user work.
+  - Review changed prose against its sources, repository terminology, and the applicable documentation contract.
+  - For explicitly selected formal STE scope, run the skill `prepare-ste-reference` script and use its verified official PDF.
+  - For that formal scope, run the skill `check-ste` script on each changed document or section.
+  - Within that formal scope, review the changed text against Part 1 writing rules and the Part 2 dictionary.
+  - Confirm that the producing agent completed the applicable review without end-user work.
   - Do a check of links, command names, paths, and public contract descriptions changed by the pass.
   - Confirm docs describe the current canonical path only.
   - Confirm issue archive and active tracker references remain consistent.
