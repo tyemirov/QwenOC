@@ -126,7 +126,7 @@ if [[ "$INFERENCE_BACKEND" == "splash" ]]; then
   if (( FAILURES == 0 )); then
     for role in coder bureaucrat; do
       configure_opencode_environment "$role" || exit $?
-      if [[ "$role" == "bureaucrat" ]]; then VARIANT=low; else VARIANT="$SPLASH_EFFORT"; fi
+      if [[ "$role" == "bureaucrat" ]]; then VARIANT="$SPLASH_BUREAUCRAT_EFFORT"; else VARIANT="$SPLASH_CODER_EFFORT"; fi
       if RESOLVED_CONFIG="$(cd "$PROJECT_DIR" && resolved_opencode_config)" &&
         jq -e --arg model "$OPENCODE_MODEL" --arg id "$MODEL_ID" \
           --arg effort "$SPLASH_EFFORT" --arg url "$SPLASH_URL/v1" --arg variant "$VARIANT" --argjson context "$CONTEXT_LENGTH" \
