@@ -73,12 +73,14 @@ initialize_splash_profile() {
     select(.model | type == "string") |
     select(.max_context | type == "number") |
     select(.effort == "high" or .effort == "medium") |
-    [.model, .quantization, .format, .name, .effort, .max_context] | @tsv
+    select(.coder_effort == "xhigh" or .coder_effort == .effort) |
+    select(.bureaucrat_effort == "low" or .bureaucrat_effort == .effort) |
+    [.model, .quantization, .format, .name, .effort, .coder_effort, .bureaucrat_effort, .max_context] | @tsv
   ' "$SPLASH_MODEL_MAP")"; then
     printf 'No Splash model profile for %s GiB. Check %s.\n' "$DETECTED_MEMORY_GIB" "$SPLASH_MODEL_MAP" >&2
     return 2
   fi
-  IFS=$'\t' read -r MODEL_ID MODEL_QUANTIZATION MODEL_FORMAT name SPLASH_EFFORT SPLASH_MAX_CONTEXT <<<"$profile"
+  IFS=$'\t' read -r MODEL_ID MODEL_QUANTIZATION MODEL_FORMAT name SPLASH_EFFORT SPLASH_CODER_EFFORT SPLASH_BUREAUCRAT_EFFORT SPLASH_MAX_CONTEXT <<<"$profile"
   MODEL_DISPLAY_NAME="$name Splash $MODEL_QUANTIZATION + DFlash 2"
   OPENCODE_MODEL="splash/$MODEL_ID"
   PROFILE_TIER="splash"
@@ -130,6 +132,7 @@ read_splash_runtime() {
 
 splash_config_content() {
   jq -c --arg model "$MODEL_ID" --arg selection "$OPENCODE_MODEL" \
+    --arg coder "$SPLASH_CODER_EFFORT" --arg bureaucrat "$SPLASH_BUREAUCRAT_EFFORT" \
     --arg effort "$SPLASH_EFFORT" --arg name "$MODEL_DISPLAY_NAME" --arg endpoint "$SPLASH_URL/v1" \
     --argjson context "$CONTEXT_LENGTH" --argjson output "$OUTPUT_LIMIT" '
     .policies = [
@@ -137,7 +140,10 @@ splash_config_content() {
       {action: "provider.use", resource: "splash", effect: "allow"}
     ] |
     .model = $selection |
-    .agents |= with_entries(.value.model = ($selection + (if .key == "qwen-bureaucrat" then "#low" else "#" + $effort end))) |
+    .agents |= with_entries(.value.model = ($selection + "#" + (
+      if .key == "qwen-local" then $coder
+      elif .key == "qwen-bureaucrat" then $bureaucrat
+      else $effort end))) |
     .providers = {splash: {
       package: "@opencode/ai/providers/openai-compatible", name: "Splash",
       settings: {baseURL: $endpoint, apiKey: "{env:SPLASH_API_KEY}", timeout: 1800000},

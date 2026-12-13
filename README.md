@@ -125,7 +125,7 @@ The launcher also gives the same check:
 ## Agent controls
 
 - `qwen-local` is the primary agent.
-- Use `Ctrl+T` to change the reasoning effort. The Coder uses `high` for Qwen4 and `medium` for Qwen 3.8.
+- Use `Ctrl+T` to change the reasoning effort. With Qwen4 `UD-Q6_K`, the Coder starts at `xhigh` and the Bureaucrat starts at `high`.
 
 - Start `/finish` to continue a task until it obeys its acceptance criteria and tests.
 - Start `/verify` for the last repository changes and a test check.
