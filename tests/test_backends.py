@@ -26,7 +26,7 @@ with log_path.open('a') as log_file:
 
 if command == 'opencode':
     if arguments == ['--version']:
-        print(os.environ.get('TEST_OPENCODE_VERSION', 'opencode v2.2.5'))
+        print(os.environ.get('TEST_OPENCODE_VERSION', 'opencode v2.5.1'))
         sys.exit(0)
     config = json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])
     record = {
@@ -215,10 +215,10 @@ class BackendLaunchTests(unittest.TestCase):
                 self.assertFalse(self.record_path.exists())
                 self.assert_no_local_calls()
 
-    def test_local_default_does_not_source_dotenv(self) -> None:
+    def test_local_does_not_source_dotenv(self) -> None:
         self.environment["TEST_LOCAL_ALLOWED"] = "1"
         (self.profile / "configs/.env").write_text("echo SHOULD_NOT_RUN; exit 88\n")
-        result = self.invoke(str(self.target))
+        result = self.invoke("--backend", "local", str(self.target))
         self.assertEqual(result.returncode, 0, result.stderr)
         record = self.record()
         self.assertEqual(record["config"]["model"], LOCAL_MODEL)
@@ -229,7 +229,7 @@ class BackendLaunchTests(unittest.TestCase):
         self.assertIn("unload", operations)
         self.assertFalse((self.directory / "opencode-qwen3.8-27b.lock").exists())
 
-    def test_explicit_local_matches_default(self) -> None:
+    def test_explicit_local_selects_lm_studio(self) -> None:
         self.environment["TEST_LOCAL_ALLOWED"] = "1"
         result = self.invoke("--backend", "local", str(self.target))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -273,7 +273,7 @@ class BackendLaunchTests(unittest.TestCase):
             with self.subTest(command=command):
                 loaded.write_text('loaded')
                 self.calls.unlink(missing_ok=True)
-                result = self.invoke(str(self.target), command=command)
+                result = self.invoke("--backend", "local", str(self.target), command=command)
                 self.assertEqual(result.returncode, 6, result.stderr)
                 self.assertIn('active with the wrong load configuration', result.stderr)
                 self.assertTrue(loaded.exists())
@@ -294,7 +294,7 @@ class BackendLaunchTests(unittest.TestCase):
                 self.environment['TEST_PROCESS_COMMAND'] = process
                 self.calls.unlink(missing_ok=True)
                 self.record_path.unlink(missing_ok=True)
-                result = self.invoke(str(self.target))
+                result = self.invoke("--backend", "local", str(self.target))
                 self.assertEqual(result.returncode, expected_code, result.stderr)
                 self.assertNotIn('unbound variable', result.stderr)
                 if expected_code == 7:
@@ -315,7 +315,7 @@ class BackendLaunchTests(unittest.TestCase):
                         if preloaded:
                             loaded.write_text('loaded')
                         self.calls.unlink(missing_ok=True)
-                        result = self.invoke(str(self.target), command=command)
+                        result = self.invoke("--backend", "local", str(self.target), command=command)
                         self.assertEqual(result.returncode, client_exit, result.stderr)
                         operations = [call['arguments'][0] for call in self.calls_for('lms')]
                         self.assertEqual(operations.count('load'), 0 if preloaded else 1)
@@ -325,17 +325,17 @@ class BackendLaunchTests(unittest.TestCase):
 
     def test_current_opencode_version_launches(self) -> None:
         self.environment["TEST_LOCAL_ALLOWED"] = "1"
-        self.environment["TEST_OPENCODE_VERSION"] = "opencode v2.2.5"
-        result = self.invoke(str(self.target))
+        self.environment["TEST_OPENCODE_VERSION"] = "opencode v2.5.1"
+        result = self.invoke("--backend", "local", str(self.target))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.record()["cwd"], str(self.target.resolve()))
 
     def test_outdated_or_invalid_opencode_stops_before_model_load(self) -> None:
         self.environment["TEST_LOCAL_ALLOWED"] = "1"
-        for version in ["opencode v2.2.4", "1.18.17", "", "unknown"]:
+        for version in ["opencode v2.5.0", "1.18.17", "", "unknown"]:
             with self.subTest(version=version):
                 self.environment["TEST_OPENCODE_VERSION"] = version
-                result = self.invoke(str(self.target))
+                result = self.invoke("--backend", "local", str(self.target))
                 self.assertEqual(result.returncode, 3, result.stderr)
                 self.assertFalse(self.record_path.exists())
                 self.assertEqual(self.calls_for("lms"), [])

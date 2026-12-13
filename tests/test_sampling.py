@@ -13,6 +13,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def is_compaction(request: dict) -> bool:
+    return 'You MUST use this format for your response' in str(request['messages'][-1]['content'])
+
+
 class SamplingHandler(BaseHTTPRequestHandler):
     def log_message(self, *_args: object) -> None:
         pass
@@ -32,7 +36,7 @@ class SamplingHandler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
         text = 'SAMPLING_OK'
-        if 'You MUST use this format for your response' in json.dumps(body['messages']):
+        if is_compaction(body):
             text = ('## Objective\n- Reply SAMPLING_OK.\n\n## Requirements\n- Do not use tools.\n\n'
                     '## Decisions\n- (none)\n\n## Work State\n### Completed\n- First reply.\n\n'
                     '### Active\n- Continue the reply.\n\n### Blocked\n- (none)\n\n'
@@ -53,23 +57,26 @@ class SamplingHandler(BaseHTTPRequestHandler):
 @pytest.mark.parametrize('role', ['coder', 'bureaucrat'])
 @pytest.mark.parametrize('backend,memory,model_id', [
     ('splash', 48, 'incoai/Qwen3.8-27B-Splash'),
-    ('splash', 64, 'unsloth/Qwen3.8-27B-GGUF:Q8_0'),
+    ('splash', 64, 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'),
     ('local', 32, 'qwen3.8-27b-gguf-q4-mtp'),
     ('local', 48, 'qwen3.8-27b-gguf-q6-mtp'),
     ('local', 64, 'qwen3.8-27b-gguf-q8-mtp'),
 ])
-@pytest.mark.parametrize('effort', [None, 'low', 'medium', 'xhigh'])
+@pytest.mark.parametrize('effort', [None, 'low', 'model_default', 'xhigh'])
 def test_sampling_through_opencode(role: str, backend: str, memory: int,
                                   model_id: str, effort: str | None, tmp_path: Path, compact: bool = False) -> None:
     opencode = shutil.which('opencode')
     if opencode is None:
-        pytest.fail('OpenCode 2.2.5 or newer is required for client qualification')
+        pytest.fail('OpenCode 2.5.1 or newer is required for client qualification')
     environment = {key: value for key, value in os.environ.items()
                    if not key.startswith(('SPLASH_', 'OPENCODE_', 'QWENOC_', 'BASH_FUNC_')) and key != 'BASH_ENV'}
     config = json.loads(subprocess.check_output(
         ['/bin/bash', '-c', f'set -euo pipefail; sysctl() {{ printf "%s\\n" {memory * 1073741824}; }}; source scripts/profile.sh; '
          f'initialize_inference_backend {backend}; runtime_opencode_config_content {role}'],
         cwd=ROOT, env=environment, text=True))
+    default_effort = 'high' if backend == 'splash' and memory == 64 else 'medium'
+    if effort == 'model_default':
+        effort = default_effort
     provider = 'splash' if backend == 'splash' else 'lmstudio'
     selection = config['model']
     catalog_id = selection.removeprefix(provider + '/')
@@ -130,12 +137,12 @@ def test_sampling_through_opencode(role: str, backend: str, memory: int,
         assert all(request['model'] == model_id for request in server.requests)
         assert all(request['temperature'] == (0.5 if role == 'bureaucrat' else 1.0) and
                    request['top_p'] == (0.9 if role == 'bureaucrat' else 0.95) for request in server.requests)
-        primary = [request for request in server.requests if request.get('tools')]
-        assert primary, server.requests
-        expected_effort = effort or ('low' if role == 'bureaucrat' else 'medium')
-        for request in primary:
+        tool_requests = [request for request in server.requests if request.get('tools')]
+        assert any(not is_compaction(request) for request in tool_requests), server.requests
+        expected_effort = effort or ('low' if role == 'bureaucrat' else default_effort)
+        for request in tool_requests:
             if backend == 'splash':
-                assert request['reasoning_effort'] == expected_effort
+                assert request['reasoning_effort'] == (default_effort if is_compaction(request) else expected_effort)
             else:
                 assert request['chat_template_kwargs'] == {
                     'enable_thinking': True, 'preserve_thinking': True, 'reasoning_effort': expected_effort}
@@ -161,6 +168,7 @@ def test_sampling_through_opencode(role: str, backend: str, memory: int,
         if compact:
             session_id = next(json.loads(line)['sessionID'] for line in result.stdout.splitlines()
                               if 'sessionID' in json.loads(line))
+            initial_requests = server.requests.copy()
             server.requests.clear()
             continued = subprocess.run(
                 [opencode, 'run', '--standalone', '--session', session_id, '--format', 'json',
@@ -170,7 +178,12 @@ def test_sampling_through_opencode(role: str, backend: str, memory: int,
             assert 'SAMPLING_OK' in continued.stdout, continued.stdout
             expected = ("Preserve the user's current acceptance criteria" if role == 'coder' else
                         'Preserve all pending email drafts')
-            assert any(expected in json.dumps(request['messages']) for request in server.requests), continued.stdout
+            summaries = [request for request in initial_requests + server.requests if is_compaction(request)]
+            assert summaries, continued.stdout
+            assert all(expected in json.dumps(request['messages']) for request in summaries)
+            assert all(request['reasoning_effort'] == default_effort for request in summaries)
+            assert any(request['reasoning_effort'] == expected_effort for request in server.requests
+                       if request.get('tools') and not is_compaction(request)), continued.stdout
 
     finally:
         server.shutdown()
@@ -180,12 +193,16 @@ def test_sampling_through_opencode(role: str, backend: str, memory: int,
 @pytest.mark.parametrize('role', ['coder', 'bureaucrat'])
 @pytest.mark.parametrize('memory,model_id', [
     (48, 'incoai/Qwen3.8-27B-Splash'),
-    (64, 'unsloth/Qwen3.8-27B-GGUF:Q8_0'),
+    (64, 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'),
 ])
 def test_splash_without_thinking(role: str, memory: int, model_id: str, tmp_path: Path) -> None:
     test_sampling_through_opencode(role, 'splash', memory, model_id, 'none', tmp_path)
 
 
 @pytest.mark.parametrize('role', ['coder', 'bureaucrat'])
-def test_compaction_through_opencode(role: str, tmp_path: Path) -> None:
-    test_sampling_through_opencode(role, 'splash', 48, 'incoai/Qwen3.8-27B-Splash', None, tmp_path, compact=True)
+@pytest.mark.parametrize('memory,model_id', [
+    (48, 'incoai/Qwen3.8-27B-Splash'),
+    (64, 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'),
+])
+def test_compaction_through_opencode(role: str, memory: int, model_id: str, tmp_path: Path) -> None:
+    test_sampling_through_opencode(role, 'splash', memory, model_id, None, tmp_path, compact=True)
