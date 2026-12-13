@@ -2,7 +2,8 @@
 
 set -euo pipefail
 
-PROFILE_DIR="$(cd "$(dirname "$0")" && pwd)"
+LAUNCHER_PATH="$(realpath "$0")"
+PROFILE_DIR="$(dirname "$LAUNCHER_PATH")"
 source "$PROFILE_DIR/scripts/profile.sh"
 
 while (( $# > 0 )); do
