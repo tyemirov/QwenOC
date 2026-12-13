@@ -82,22 +82,18 @@ info() {
   printf 'INFO  %s\n' "$1"
 }
 
-mcp_server_is_connected() {
-  local server_name="$1"
-  local status_output="$2"
-
-  awk -v server_name="$server_name" '
-    {
-      for (field = 1; field < NF; field++) {
-        if ($field == server_name && $(field + 1) == "connected") {
-          found = 1
-        }
-      }
-    }
-    END { exit(found ? 0 : 1) }
-  ' <<<"$status_output"
+check_role_connections() {
+  local role="$1"
+  shift
+  if (configure_opencode_environment "$role" && cd "$PROJECT_DIR" &&
+      node "$PROFILE_DIR/scripts/check-mcp.mjs" "$OPENCODE_BIN" "$@"); then
+    pass "$role MCP servers connected ($*)"
+  else
+    fail "$role MCP servers failed to connect ($*)"
+  fi
 }
 
+select_default_backend || exit $?
 initialize_inference_backend "$INFERENCE_BACKEND" || exit $?
 
 if [[ "$INFERENCE_BACKEND" == "splash" ]]; then
@@ -130,10 +126,10 @@ if [[ "$INFERENCE_BACKEND" == "splash" ]]; then
   if (( FAILURES == 0 )); then
     for role in coder bureaucrat; do
       configure_opencode_environment "$role" || exit $?
-      if [[ "$role" == "bureaucrat" ]]; then VARIANT=low; else VARIANT=medium; fi
+      if [[ "$role" == "bureaucrat" ]]; then VARIANT=low; else VARIANT="$SPLASH_EFFORT"; fi
       if RESOLVED_CONFIG="$(cd "$PROJECT_DIR" && resolved_opencode_config)" &&
         jq -e --arg model "$OPENCODE_MODEL" --arg id "$MODEL_ID" \
-          --arg url "$SPLASH_URL/v1" --arg variant "$VARIANT" --argjson context "$CONTEXT_LENGTH" \
+          --arg effort "$SPLASH_EFFORT" --arg url "$SPLASH_URL/v1" --arg variant "$VARIANT" --argjson context "$CONTEXT_LENGTH" \
           --argjson output "$OUTPUT_LIMIT" '
           .model == $model and
           .policies[-1] == {action: "provider.use", resource: "splash", effect: "allow"} and
@@ -142,7 +138,7 @@ if [[ "$INFERENCE_BACKEND" == "splash" ]]; then
           .providers.splash.settings.baseURL == $url and
           .providers.splash.models[$id].limit.context == $context and
           .providers.splash.models[$id].limit.output == $output and
-          .providers.splash.models[$id].body.reasoning_effort == "medium" and
+          .providers.splash.models[$id].body.reasoning_effort == $effort and
           .compaction.buffer == $output
         ' <<<"$RESOLVED_CONFIG" >/dev/null; then
         pass "Resolved Splash $role configuration"
@@ -150,6 +146,9 @@ if [[ "$INFERENCE_BACKEND" == "splash" ]]; then
         fail "Resolved Splash $role configuration conflicts with this profile"
       fi
     done
+  fi
+  if (( FAILURES == 0 && REQUIRE_LIVE == 1 )); then
+    check_role_connections coder context7 gh_grep
   fi
   if (( FAILURES > 0 )); then
     printf '\nDoctor found %d failure(s).\n' "$FAILURES" >&2
@@ -374,40 +373,8 @@ if command -v jq >/dev/null 2>&1 && [[ -n "$OPENCODE_BIN" && -d "$PROJECT_DIR" ]
     fi
   fi
 
-  # 3. Verify Live MCP Connections for Coder
-  CODER_MCP_OUTPUT="$(
-    cd "$PROJECT_DIR" &&
-      OPENCODE_CONFIG="$PROFILE_DIR/configs/coder.jsonc" \
-      OPENCODE_CONFIG_DIR="$PROFILE_DIR/.opencode-coder" \
-      OPENCODE_CONFIG_CONTENT="$CODER_CONFIG_CONTENT" \
-      OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=true \
-      "$OPENCODE_BIN" mcp list --standalone 2>/dev/null
-  )"
-  CODER_MCP_PLAIN="$(printf '%s\n' "$CODER_MCP_OUTPUT" | sed $'s/\033\\[[0-9;]*m//g')"
-  if mcp_server_is_connected context7 "$CODER_MCP_PLAIN" && \
-    mcp_server_is_connected gh_grep "$CODER_MCP_PLAIN"; then
-    pass "Coder MCP servers are connected (context7, gh_grep)"
-  else
-    fail "Coder MCP servers (context7, gh_grep) failed to connect"
-  fi
-
-  # 4. Verify Live MCP Connections for Bureaucrat
-  BUREAUCRAT_MCP_OUTPUT="$(
-    cd "$PROJECT_DIR" &&
-      OPENCODE_CONFIG="$PROFILE_DIR/configs/bureaucrat.jsonc" \
-      OPENCODE_CONFIG_DIR="$PROFILE_DIR/.opencode-bureaucrat" \
-      OPENCODE_CONFIG_CONTENT="$BUREAUCRAT_CONFIG_CONTENT" \
-      OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=true \
-      "$OPENCODE_BIN" mcp list --standalone 2>/dev/null
-  )"
-  BUREAUCRAT_MCP_PLAIN="$(printf '%s\n' "$BUREAUCRAT_MCP_OUTPUT" | sed $'s/\033\\[[0-9;]*m//g')"
-  if mcp_server_is_connected gmail "$BUREAUCRAT_MCP_PLAIN" && \
-    mcp_server_is_connected google_drive "$BUREAUCRAT_MCP_PLAIN" && \
-    mcp_server_is_connected chrome "$BUREAUCRAT_MCP_PLAIN"; then
-    pass "Bureaucrat MCP transports initialized (gmail, google_drive, chrome)"
-  else
-    fail "Bureaucrat MCP transports (gmail, google_drive, chrome) failed to initialize"
-  fi
+  check_role_connections coder context7 gh_grep
+  check_role_connections bureaucrat gmail google_drive chrome
 fi
 
 info "Tested with LM Studio $TESTED_LM_STUDIO_VERSION, llama.cpp runtime $TESTED_LLAMA_RUNTIME_VERSION, and OpenCode $TESTED_OPENCODE_VERSION"
