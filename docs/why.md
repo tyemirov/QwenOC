@@ -2,6 +2,10 @@
 
 This guide applies to `--backend local`. For Qwen4, see [Splash](splash.md).
 
+Use `--backend local` with the installer, launcher and doctor to select LM Studio explicitly.
+OpenCode connects to LM Studio at `http://127.0.0.1:1234`.
+The doctor verifies the model source, MTP, Google scopes and Bureaucrat MCP connections.
+
 QwenOC gives a person a coding agent that works on the Mac. It does not select the smallest model or the fastest generation rate alone. It selects the maximum precision for the available unified memory. It increases generation speed with MTP speculative decoding and the Apple Silicon runtime.
 
 ## The parts
@@ -101,3 +105,9 @@ QwenOC gives a range. It uses Q8 local inference when the unified memory is suff
 The recorded inference measurements used OpenCode 1.18.17. The current config uses OpenCode 2.5.1 and its v2 schema. The CLI integration tests use the installed OpenCode and a local HTTP server. The tests include the 2 agents, each tier, and the request data. They do not measure inference speed.
 
 This repository has the config and the code. `install.command` gets the model from LM Studio. The tests include the 48 GiB Q6_K and 32 GiB Q4_K_M tiers. They do not measure inference speed.
+
+## Model source and license
+
+LM Studio downloads [Qwen 3.8 GGUF](https://huggingface.co/lmstudio-community/Qwen3.8-27B-GGUF).
+The model comes from `Qwen/Qwen3.8-27B`. The model repository specifies the Apache 2.0 license.
+QwenOC has no affiliation with LM Studio, Qwen or OpenCode.
