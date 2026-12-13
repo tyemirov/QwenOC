@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import test_backends
 
 MODEL = 'incoai/Qwen3.8-27B-Splash'
-QWEN4_MODEL = 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'
+QWEN4_MODEL = 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K'
 REQUEST_LOG = 'Done · input 556 · output 110 · 13.5 tok/s'
 REQUEST_ERROR = 'Splash request diagnostic on stderr'
 
@@ -98,11 +98,11 @@ class TestSplash:
         config = self.harness.record()['config']
         assert config['model'] == 'splash/' + QWEN4_MODEL
         model = config['providers']['splash']['models'][QWEN4_MODEL]
-        assert 'UD-Q4_K_M' in model['name']
+        assert 'UD-Q6_K' in model['name']
         assert model['body']['reasoning_effort'] == 'high'
         assert [v['id'] for v in model['variants']] == ['none', 'low', 'high', 'xhigh']
         if 'qwen-local' in config['agents']:
-            assert config['agents']['qwen-local']['model'] == config['model'] + '#high'
+            assert config['agents']['qwen-local']['model'] == config['model'] + '#xhigh'
         assert model['limit']['context'] == self.server.context
         assert all(agent['model'].startswith('splash/' + QWEN4_MODEL + '#') for agent in config['agents'].values())
 
@@ -126,7 +126,9 @@ class TestSplash:
             'context': 131072, 'input': 98304, 'output': 32768}
         assert config['compaction']['buffer'] == 32768
 
-    def test_qwen4_rejects_existing_four_bit_server(self) -> None:
+    @pytest.mark.parametrize('other_model', [MODEL, 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'])
+    def test_qwen4_rejects_existing_four_bit_server(self, other_model: str) -> None:
+        self.server.model = other_model
         self.harness.environment['TEST_MEMORY_GIB'] = '64'
         result = self.harness.invoke('--backend=splash', str(self.harness.target))
         assert result.returncode == 5, result.stderr
@@ -344,7 +346,7 @@ class TestSplash:
         assert result.returncode == 0, result.stderr
         config = self.harness.record()['config']
         assert config['default_agent'] == 'qwen-bureaucrat'
-        assert config['agents']['qwen-bureaucrat']['model'] == 'splash/' + expected_model + '#low'
+        assert config['agents']['qwen-bureaucrat']['model'] == 'splash/' + expected_model + ('#high' if expected_model == QWEN4_MODEL else '#low')
         assert set(config['mcp']['servers']) == {'gmail', 'google_drive', 'chrome'}
         assert not self.harness.calls_for('lms')
 

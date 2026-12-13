@@ -57,7 +57,7 @@ class SamplingHandler(BaseHTTPRequestHandler):
 @pytest.mark.parametrize('role', ['coder', 'bureaucrat'])
 @pytest.mark.parametrize('backend,memory,model_id', [
     ('splash', 48, 'incoai/Qwen3.8-27B-Splash'),
-    ('splash', 64, 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'),
+    ('splash', 64, 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K'),
     ('local', 32, 'qwen3.8-27b-gguf-q4-mtp'),
     ('local', 48, 'qwen3.8-27b-gguf-q6-mtp'),
     ('local', 64, 'qwen3.8-27b-gguf-q8-mtp'),
@@ -139,7 +139,10 @@ def test_sampling_through_opencode(role: str, backend: str, memory: int,
                    request['top_p'] == (0.9 if role == 'bureaucrat' else 0.95) for request in server.requests)
         tool_requests = [request for request in server.requests if request.get('tools')]
         assert any(not is_compaction(request) for request in tool_requests), server.requests
-        expected_effort = effort or ('low' if role == 'bureaucrat' else default_effort)
+        if backend == 'splash' and memory == 64:
+            expected_effort = effort or ('high' if role == 'bureaucrat' else 'xhigh')
+        else:
+            expected_effort = effort or ('low' if role == 'bureaucrat' else default_effort)
         for request in tool_requests:
             if backend == 'splash':
                 assert request['reasoning_effort'] == (default_effort if is_compaction(request) else expected_effort)
@@ -193,7 +196,7 @@ def test_sampling_through_opencode(role: str, backend: str, memory: int,
 @pytest.mark.parametrize('role', ['coder', 'bureaucrat'])
 @pytest.mark.parametrize('memory,model_id', [
     (48, 'incoai/Qwen3.8-27B-Splash'),
-    (64, 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'),
+    (64, 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K'),
 ])
 def test_splash_without_thinking(role: str, memory: int, model_id: str, tmp_path: Path) -> None:
     test_sampling_through_opencode(role, 'splash', memory, model_id, 'none', tmp_path)
@@ -202,7 +205,7 @@ def test_splash_without_thinking(role: str, memory: int, model_id: str, tmp_path
 @pytest.mark.parametrize('role', ['coder', 'bureaucrat'])
 @pytest.mark.parametrize('memory,model_id', [
     (48, 'incoai/Qwen3.8-27B-Splash'),
-    (64, 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'),
+    (64, 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K'),
 ])
 def test_compaction_through_opencode(role: str, memory: int, model_id: str, tmp_path: Path) -> None:
     test_sampling_through_opencode(role, 'splash', memory, model_id, None, tmp_path, compact=True)
