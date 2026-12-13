@@ -3,8 +3,10 @@
 ![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)
 ![Platform: Apple Silicon](https://img.shields.io/badge/platform-Apple%20Silicon-orange)
 
-QwenOC runs OpenCode on your Mac. On an Apple M3 or newer with at least 64 GiB of unified memory and macOS 26.4 or later, it selects [Qwen4 with Splash](docs/splash.md).
-Other supported Macs use [Qwen 3.8 with LM Studio](docs/why.md).
+QwenOC runs OpenCode on your Mac. [Splash](docs/splash.md) loads Qwen4 35B A3B (`UD-Q6_K`) directly and serves it to OpenCode through a local API.
+
+QwenOC selects this profile on an Apple M3 or newer with at least 64 GiB of unified memory and macOS 26.4 or later.
+Other supported Macs use the [Qwen 3.8 profile](docs/why.md).
 
 The Coder uses Context7 and `gh_grep` for documentation and source code. The model runs locally.
 
@@ -35,7 +37,8 @@ The installer selects the model, starts the server and checks both agent profile
 - [Security](#security)
 - [Repository contents](#repository-contents)
 - [Licensing](#licensing)
-- [Why this structure](docs/why.md)
+- [Splash setup and diagnostics](docs/splash.md)
+- [Qwen 3.8 setup and diagnostics](docs/why.md)
 
 ## Necessary items
 
@@ -55,13 +58,16 @@ cd QwenOC
 ./install.command
 ```
 
-For Qwen4, the installer gets the model, the vision file and the DFlash 2 draft. The first download is approximately 37 GB. Splash uses the same files on subsequent starts.
+On the first start, Splash downloads approximately 53 GB for the Qwen4 weights, vision file and DFlash 2 draft.
+Splash reuses these files on subsequent starts.
 
-To select LM Studio explicitly, use `--backend local` with the installer, launcher and doctor. The [LM Studio profiles](docs/why.md) use Qwen 3.8 and MTP.
+To select the [Qwen 3.8 profile](docs/why.md), use `--backend local` with the installer, launcher and doctor.
 
 ## Start the agents
 
-Start the agent for your work:
+Both launchers start Splash with `splash serve` if the Qwen4 profile is active and the server is stopped.
+If a server is already active, the launcher verifies the model and context limit before it starts OpenCode.
+When OpenCode exits, the launcher stops only the server it started. The model files stay on disk.
 
 ### Qwen The Coder
 
@@ -73,7 +79,7 @@ Open `launch-coder.command` (or `launch-opencode.command`) and select a project 
 
 - Works on coding, repository work, LSP, and automatic tests.
 - Includes Context7 and `gh_grep` for documentation and open-code examples.
-- `launch-opencode.command` uses this launcher. Each launcher uses the same model. The launcher removes the model and stops the server after OpenCode exits.
+- `launch-opencode.command` uses this launcher.
 
 ### Qwen The Bureaucrat
 
@@ -89,8 +95,6 @@ Open `launch-bureaucrat.command` and select your work location:
 - The Chrome tools use the open Chrome Stable session. The agent can read the session data and use the accounts in the session.
 
 Do the Chrome session and Google Workspace authorization before the first start. See [Bureaucrat install](docs/bureaucrat-setup.md).
-
-When an OpenCode session ends, the launcher removes the Qwen model from unified memory and stops the server if it started it.
 
 ## Verify the installation
 
@@ -114,7 +118,7 @@ To verify the active server and the Coder MCP connections, run this command.
 ./doctor.command --require-live ~/Development/my-project
 ```
 
-The LM Studio check also verifies the model source, MTP, Google scopes and Bureaucrat MCP connections.
+For additional checks with Qwen 3.8, see the [profile guide](docs/why.md).
 
 The launcher also gives the same check:
 
@@ -171,7 +175,7 @@ The profile does not load skills from `.claude/skills`. A skill in `.agents/skil
 
 OpenCode reads adjustments from the launcher, the Mac, and the project. The launcher adjustments override the Mac and project adjustments. Each launcher uses `--standalone` with the selected model and agent in `OPENCODE_CONFIG_CONTENT`. The doctor reads the v2 source data and verifies the model, agent, compaction limit, and MCP adjustments. An organization config can override all the other adjustments.
 
-Splash uses `http://127.0.0.1:8000`. LM Studio uses `http://127.0.0.1:1234`.
+OpenCode sends model requests to the Splash API at `http://127.0.0.1:8000/v1`.
 
 ## Security
 
@@ -192,7 +196,9 @@ launch-bureaucrat.command       Launcher for Qwen The Bureaucrat (Gmail, Drive, 
 launch-opencode.command         Alias for launch-coder.command (including cleanup)
 doctor.command                  Non-destructive configuration audit
 scripts/profile.sh              Canonical model and runtime contract
-configs/model-tiers.tsv          RAM, quantization, context, output, and disk-space map
+scripts/splash.sh               Splash startup and shutdown
+configs/splash-models.json       Splash models, context limits and reasoning effort
+configs/model-tiers.tsv          Qwen 3.8 memory tiers
 configs/coder.jsonc              Dedicated OpenCode configuration for The Coder
 configs/bureaucrat.jsonc         Dedicated OpenCode configuration for The Bureaucrat
 opencode.jsonc                  Base OpenCode settings
@@ -210,8 +216,8 @@ The license for the code and adjustments in this repository is the [PolyForm Non
 
 Splash gets [Qwen4](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) and the [DFlash 2 draft](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2).
 
-LM Studio gets the model from [lmstudio-community/Qwen3.8-27B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.8-27B-GGUF). The model comes from `Qwen/Qwen3.8-27B` with the Apache-2.0 license on its model repository. LM Studio and OpenCode keep their licenses.
+See the [Qwen 3.8 model license](docs/why.md#model-source-and-license) for the other profile.
 
-QwenOC is a project by its contributors. It has no connection to Qwen, OpenCode, or LM Studio.
+QwenOC is an independent project. The third-party tools and models retain their own licenses.
 
 For contributions, see [CONTRIBUTING.md](CONTRIBUTING.md) and [CONTRIBUTOR_LICENSE.md](CONTRIBUTOR_LICENSE.md).
