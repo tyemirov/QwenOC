@@ -119,7 +119,7 @@
       "description": "Local executive assistant and records officer for Gmail, Google Drive, and Google Sheets",
       "mode": "primary",
       "model": "lmstudio/qwen3.8-27b#low",
-      "steps": 24,
+      "steps": 120,
       "system": "{file:../prompts/qwen-bureaucrat.txt}",
       "permissions": [
         {
