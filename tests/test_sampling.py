@@ -113,6 +113,7 @@ def test_sampling_through_opencode(role: str, backend: str, memory: int,
             assert resolved.returncode == 0, resolved.stderr
             effective = json.loads(resolved.stdout)
             assert effective['model'] == selection
+            assert effective['agents'][config['default_agent']]['steps'] == (256 if role == 'coder' else 120)
             assert effective['agents'][config['default_agent']]['model'] == config['agents'][config['default_agent']]['model']
             assert effective['compaction']['buffer'] == config['compaction']['buffer']
         if effort is None:
