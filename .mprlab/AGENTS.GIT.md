@@ -6,6 +6,7 @@ Git and GitHub workflow guidance for this repository. Use this guide whenever br
 
 ## Rules
 
+- Find the remote default branch and the open pull requests before you select a base or production branch.
 - Discover the remote default branch before selecting a base or production branch.
 - Use forward-only history. Do not rewrite, rebase, force-push, or amend published work.
 - Branch names use taxonomy prefixes: `feature/`, `improvement/`, `bugfix/`, `maintenance/`, or `blocked/`.
@@ -20,6 +21,12 @@ Git and GitHub workflow guidance for this repository. Use this guide whenever br
 
 ## Pull Requests
 
+- If the repository has open pull requests, find the latest open pull request.
+  Start the new branch from the head branch of that pull request.
+  Set the same head branch as the target branch of the new pull request.
+  Use this base and target also for work with no dependency on the latest open pull request.
+- If the repository has no open pull requests, start the new branch from the remote default branch.
+  Set the remote default branch as the target branch of the new pull request.
 - Create each pull request as ready for review. Never create a draft pull request.
 
 - Open pull requests after the applicable focused local checks pass. When a push or pull request starts full CI automatically, schedule that action at the selected final checkpoint. Honor a user instruction to skip CI before triggering a workflow.
