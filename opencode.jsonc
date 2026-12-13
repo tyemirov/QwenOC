@@ -118,7 +118,7 @@
       "description": "Primary local coding agent tuned for Qwen 3.8 27B",
       "mode": "primary",
       "model": "lmstudio/qwen3.8-27b#medium",
-      "steps": 32,
+      "steps": 256,
       "system": "{file:./prompts/qwen-local.txt}",
       "permissions": [
         {
