@@ -21,10 +21,12 @@ while (( $# > 0 )); do
     --backend=*) INFERENCE_BACKEND="${1#*=}"; shift ;;
     --doctor)
       shift
+      select_default_backend
       exec /bin/bash "$PROFILE_DIR/doctor.command" --backend "$INFERENCE_BACKEND" "$@" ;;
     *) break ;;
   esac
 done
+select_default_backend
 case "$INFERENCE_BACKEND" in
   local|splash) ;;
   *) printf 'Bureaucrat requires the local or splash backend.\n' >&2; exit 2 ;;
