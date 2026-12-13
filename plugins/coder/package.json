@@ -6,6 +6,6 @@
     "./server": "./index.ts"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.2.5"
+    "@opencode/plugin": "2.5.1"
   }
 }

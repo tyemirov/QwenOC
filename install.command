@@ -24,6 +24,7 @@ while (( $# > 0 )); do
     *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
+select_default_backend
 case "$INFERENCE_BACKEND" in
   local|splash) ;;
   *) printf 'Unknown backend: %s. Choose local or splash.\n' "$INFERENCE_BACKEND" >&2; exit 2 ;;
@@ -182,7 +183,7 @@ if [[ -z "$CURRENT_CONTEXT" ]]; then
     --yes
 fi
 
-/bin/bash "$PROFILE_DIR/doctor.command" --require-live "$PROFILE_DIR"
+/bin/bash "$PROFILE_DIR/doctor.command" --backend local --require-live "$PROFILE_DIR"
 
 printf '\nInstallation complete. Launch either agent:\n'
 printf '  Coder:      %s/launch-coder.command [project-directory]\n' "$PROFILE_DIR"

@@ -4,13 +4,13 @@
 SCRIPT_PATH="${BASH_SOURCE[0]:-${(%):-%x}}"
 PROFILE_ROOT="$(cd "$(dirname "${SCRIPT_PATH:-$0}")/.." && pwd)"
 MODEL_TIER_MAP="$PROFILE_ROOT/configs/model-tiers.tsv"
-INFERENCE_BACKEND="local"
+unset INFERENCE_BACKEND
 MODEL_BASE_KEY="qwen/qwen3.8-27b"
 MODEL_FORMAT="gguf"
 MIN_SUPPORTED_MEMORY_GIB="32"
-MIN_OPENCODE_VERSION="2.2.5"
+MIN_OPENCODE_VERSION="2.5.1"
 OPENCODE_FORMULA="anomalyco/tap/opencode-v2"
-TESTED_OPENCODE_VERSION="2.2.5"
+TESTED_OPENCODE_VERSION="2.5.1"
 TESTED_LM_STUDIO_VERSION="0.4.21+2"
 TESTED_LLAMA_RUNTIME_VERSION="2.28.2"
 LMSTUDIO_URL="http://127.0.0.1:1234"
@@ -23,6 +23,22 @@ CHROME_MIN_AUTO_CONNECT_VERSION="144"
 
 physical_memory_gib() {
   sysctl -n hw.memsize 2>/dev/null | awk '{printf "%.0f\n", $1 / 1073741824}'
+}
+
+select_default_backend() {
+  if [[ -z "${INFERENCE_BACKEND+x}" ]]; then
+    local memory chip os_version
+    memory="$(physical_memory_gib)" || return 2
+    [[ "$memory" =~ ^[0-9]+$ ]] || { printf 'Cannot determine unified memory.\n' >&2; return 2; }
+    chip="$(sysctl -n machdep.cpu.brand_string)" || return 2
+    os_version="$(sw_vers -productVersion)" || return 2
+    if (( memory >= 64 )) && [[ "$chip" =~ ^Apple[[:space:]]M([3-9]|[1-9][0-9]+)($|[[:space:]]) ]] &&
+      version_at_least "$os_version" 26.4; then
+      INFERENCE_BACKEND=splash
+    else
+      INFERENCE_BACKEND=local
+    fi
+  fi
 }
 
 validate_model_tier_map() {

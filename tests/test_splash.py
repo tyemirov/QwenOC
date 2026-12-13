@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import test_backends
 
 MODEL = 'incoai/Qwen3.8-27B-Splash'
-Q8_MODEL = 'unsloth/Qwen3.8-27B-GGUF:Q8_0'
+QWEN4_MODEL = 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M'
 REQUEST_LOG = 'Done · input 556 · output 110 · 13.5 tok/s'
 REQUEST_ERROR = 'Splash request diagnostic on stderr'
 
@@ -30,10 +30,7 @@ class SplashHandler(BaseHTTPRequestHandler):
         if self.path == '/ready':
             payload = {'status': 'ready'}
         elif self.path == '/v1/models':
-            payload = {'data': [{'id': self.server.model}]}
-        elif self.path == '/status':
-            payload = {'ready': True, 'maximum_context_tokens': self.server.context,
-                       'instance': {'model': self.server.model}}
+            payload = {'data': [{'id': self.server.model, 'context_length': self.server.context}]}
         elif self.path == '/test-request':
             print(REQUEST_LOG, flush=True)
             print(REQUEST_ERROR, file=sys.stderr, flush=True)
@@ -69,12 +66,14 @@ class TestSplash:
         self.harness.environment.pop('SPLASH_PORT', None)
         self.harness.environment['TEST_SPLASH_PORT'] = str(self.server.server_port)
         with self.harness.shell_environment.open('a') as script:
-            script.write('sysctl() { printf "%s\\n" "$((TEST_MEMORY_GIB * 1073741824))"; }\nexport -f sysctl\n')
+            script.write('sysctl() { if [[ "$2" == machdep.cpu.brand_string ]]; then echo "${TEST_CHIP:-Apple M5 Pro}"; else echo "$((TEST_MEMORY_GIB * 1073741824))"; fi; }\nexport -f sysctl\n')
+            script.write('sw_vers() { echo "${TEST_OS:-27.2.1}"; }\nexport -f sw_vers\n')
             script.write('curl() { local arg; local args=(); for arg in "$@"; do case "$arg" in http://127.0.0.1:8000/*) arg="http://127.0.0.1:$TEST_SPLASH_PORT/${arg#http://127.0.0.1:8000/}" ;; esac; args+=("$arg"); done; "$TEST_CURL_BIN" "${args[@]}"; }\nexport -f curl\n')
             script.write(f'splash() {{ exec "{sys.executable}" "{Path(__file__).resolve()}" --serve "$@"; }}\nexport -f splash\n')
+            script.write('node() { if [[ "$1" == */scripts/check-mcp.mjs ]]; then echo "$3 $4" > "$TMPDIR/mcp-check"; return "${TEST_MCP_EXIT:-0}"; fi; command node "$@"; }\nexport -f node\n')
         self.harness.environment['TEST_SPLASH_LIFECYCLE'] = str(self.harness.directory / 'lifecycle')
 
-    @pytest.mark.parametrize('memory,model', [(48, MODEL), (64, Q8_MODEL)])
+    @pytest.mark.parametrize('memory,model', [(48, MODEL), (64, QWEN4_MODEL)])
     @pytest.mark.parametrize('invocation', ['--standalone /tmp/project', '--model {model} /tmp/project',
                                             '--model {model}#low /tmp/project'])
     def test_existing_session_blocks_splash_startup(self, memory: int, model: str, invocation: str) -> None:
@@ -90,38 +89,62 @@ class TestSplash:
 
     @pytest.mark.parametrize('memory', [64, 96])
     @pytest.mark.parametrize('command', ['launch-coder.command', 'launch-opencode.command', 'install.command', 'doctor.command'])
-    def test_q8_selected_on_large_hosts(self, memory: int, command: str) -> None:
+    def test_qwen4_selected_on_large_hosts(self, memory: int, command: str) -> None:
         self.harness.environment['TEST_MEMORY_GIB'] = str(memory)
-        self.server.model = Q8_MODEL
+        self.server.model = QWEN4_MODEL
         arguments = [] if command == 'install.command' else [str(self.harness.target)]
-        result = self.harness.invoke('--backend=splash', *arguments, command=command)
+        result = self.harness.invoke(*arguments, command=command)
         assert result.returncode == 0, result.stderr
         config = self.harness.record()['config']
-        assert config['model'] == 'splash/' + Q8_MODEL
-        model = config['providers']['splash']['models'][Q8_MODEL]
-        assert 'Q8_0' in model['name']
+        assert config['model'] == 'splash/' + QWEN4_MODEL
+        model = config['providers']['splash']['models'][QWEN4_MODEL]
+        assert 'UD-Q4_K_M' in model['name']
+        assert model['body']['reasoning_effort'] == 'high'
+        assert [v['id'] for v in model['variants']] == ['none', 'low', 'high', 'xhigh']
+        if 'qwen-local' in config['agents']:
+            assert config['agents']['qwen-local']['model'] == config['model'] + '#high'
         assert model['limit']['context'] == self.server.context
-        assert all(agent['model'].startswith('splash/' + Q8_MODEL + '#') for agent in config['agents'].values())
+        assert all(agent['model'].startswith('splash/' + QWEN4_MODEL + '#') for agent in config['agents'].values())
 
-    def test_q8_rejects_existing_four_bit_server(self) -> None:
+    @pytest.mark.parametrize('chip,os_version', [('Apple M2 Max', '27.2'), ('Apple M3 Max', '26.3')])
+    def test_default_on_mac_without_splash_support(self, chip, os_version):
+        self.harness.environment.update(TEST_MEMORY_GIB='64', TEST_CHIP=chip, TEST_OS=os_version)
+        with self.harness.shell_environment.open('a') as script:
+            script.write('curl() { "' + sys.executable + '" "$TEST_HELPER" curl "$@"; }\nexport -f curl\n')
+        result = self.harness.invoke(str(self.harness.target))
+        assert result.returncode == 0, result.stderr
+        assert self.harness.record()['config']['model'] == test_backends.LOCAL_MODEL
+
+    def test_qwen4_caps_context_for_existing_server(self):
+        self.harness.environment['TEST_MEMORY_GIB'] = '64'
+        self.server.model = QWEN4_MODEL
+        self.server.context = 1048576
+        result = self.harness.invoke(str(self.harness.target))
+        assert result.returncode == 0, result.stderr
+        config = self.harness.record()['config']
+        assert config['providers']['splash']['models'][QWEN4_MODEL]['limit'] == {
+            'context': 131072, 'input': 98304, 'output': 32768}
+        assert config['compaction']['buffer'] == 32768
+
+    def test_qwen4_rejects_existing_four_bit_server(self) -> None:
         self.harness.environment['TEST_MEMORY_GIB'] = '64'
         result = self.harness.invoke('--backend=splash', str(self.harness.target))
         assert result.returncode == 5, result.stderr
-        assert Q8_MODEL in result.stderr
+        assert QWEN4_MODEL in result.stderr
         assert not self.harness.record_path.exists()
 
-    def test_q8_owned_server_uses_exact_variant(self) -> None:
+    def test_qwen4_owned_server_uses_exact_variant(self) -> None:
         self.harness.environment['TEST_MEMORY_GIB'] = '64'
         self.test_owned_server_stops_and_preserves_client_exit()
-        assert self.harness.record()['config']['model'] == 'splash/' + Q8_MODEL
+        assert self.harness.record()['config']['model'] == 'splash/' + QWEN4_MODEL
 
-    def test_q8_bureaucrat_preserves_workspace_tools(self) -> None:
+    def test_qwen4_bureaucrat_preserves_workspace_tools(self) -> None:
         self.harness.environment['TEST_MEMORY_GIB'] = '64'
-        self.server.model = Q8_MODEL
-        self.test_bureaucrat_preserves_workspace_tools(expected_model=Q8_MODEL)
+        self.server.model = QWEN4_MODEL
+        self.test_bureaucrat_preserves_workspace_tools(expected_model=QWEN4_MODEL)
 
     @pytest.mark.parametrize('memory', [36, 63])
-    def test_four_bit_below_q8_threshold(self, memory: int) -> None:
+    def test_four_bit_below_qwen4_threshold(self, memory: int) -> None:
         self.harness.environment['TEST_MEMORY_GIB'] = str(memory)
         self.test_launcher_uses_splash_context_and_reasoning()
 
@@ -132,7 +155,7 @@ class TestSplash:
         assert 'No Splash model profile for 32 GiB' in result.stderr
         assert not self.harness.record_path.exists()
 
-    def test_q8_requires_gguf_capable_cli(self) -> None:
+    def test_qwen4_requires_gguf_capable_cli(self) -> None:
         self.harness.environment['TEST_MEMORY_GIB'] = '64'
         self.server.shutdown()
         self.server.server_close()
@@ -143,7 +166,17 @@ class TestSplash:
         assert 'GGUF' in result.stderr
         assert not Path(self.harness.environment['TEST_SPLASH_LIFECYCLE']).exists()
 
-    def test_q8_offline_doctor_checks_cli_capability(self) -> None:
+    def test_qwen4_rejects_old_gguf_cli(self):
+        self.harness.environment['TEST_MEMORY_GIB'] = '64'
+        self.server.shutdown()
+        self.server.server_close()
+        with self.harness.shell_environment.open('a') as script:
+            script.write('splash() { if [[ "$1" == --version ]]; then echo "Splash 1.7.4"; else echo GGUF; fi; }\nexport -f splash\n')
+        result = self.harness.invoke(command='doctor.command')
+        assert result.returncode == 1
+        assert '1.8.1' in result.stderr
+
+    def test_qwen4_offline_doctor_checks_cli_capability(self) -> None:
         self.harness.environment['TEST_MEMORY_GIB'] = '64'
         self.server.shutdown()
         self.server.server_close()
@@ -211,6 +244,13 @@ class TestSplash:
         assert result.returncode == 0, result.stderr
         assert 'Splash' in result.stdout
         assert not self.harness.calls_for('lms')
+        assert (self.harness.directory / 'mcp-check').read_text().strip() == 'context7 gh_grep'
+
+    def test_live_doctor_reports_mcp_failure(self):
+        self.harness.environment['TEST_MCP_EXIT'] = '1'
+        result = self.harness.invoke('--backend=splash', '--require-live', command='doctor.command')
+        assert result.returncode == 1
+        assert 'coder MCP' in result.stdout + result.stderr
 
     def test_doctor_offline_is_read_only(self):
         self.server.shutdown()
@@ -218,6 +258,7 @@ class TestSplash:
         result = self.harness.invoke('--backend=splash', command='doctor.command')
         assert result.returncode == 0, result.stderr
         assert 'live checks skipped' in result.stdout
+        assert not (self.harness.directory / 'mcp-check').exists()
         assert not Path(self.harness.environment['TEST_SPLASH_LIFECYCLE']).exists()
         result = self.harness.invoke('--backend=splash', '--require-live', command='doctor.command')
         assert result.returncode != 0
@@ -402,11 +443,18 @@ class TestSplash:
 if __name__ == '__main__' and '--serve' in sys.argv:
     import signal
     parser = argparse.ArgumentParser(prog='splash')
+    parser.add_argument('--version', action='version', version='Splash 1.8.1')
     commands = parser.add_subparsers(dest='command', required=True)
     serve = commands.add_parser('serve')
     serve.add_argument('--model', required=True, help='upstream model with a GGUF variant')
+    serve.add_argument('--max-context', type=int)
+    serve.add_argument('--kv-format')
     args = parser.parse_args(sys.argv[2:])
-    assert args.model in (MODEL, Q8_MODEL)
+    assert args.model in (MODEL, QWEN4_MODEL)
+    if args.model == QWEN4_MODEL:
+        assert args.max_context == 131072 and args.kv_format == 'int8'
+    else:
+        assert args.max_context is None and args.kv_format is None
     port = int(os.environ['TEST_SPLASH_PORT'])
     lifecycle = Path(os.environ['TEST_SPLASH_LIFECYCLE'])
     server = start_server(port, model=args.model)

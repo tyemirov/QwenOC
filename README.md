@@ -2,13 +2,11 @@
 
 ![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)
 ![Platform: Apple Silicon](https://img.shields.io/badge/platform-Apple%20Silicon-orange)
-![Model: Qwen 3.8 27B](https://img.shields.io/badge/model-Qwen%203.8%2027B-green)
 
-QwenOC is a local coding profile for OpenCode, LM Studio, and Qwen 3.8 27B. It uses the Multi-Token Prediction (MTP) head included with the model. When QwenOC starts, it reads the Apple unified memory and sets the correct GGUF quantization and context limit.
+QwenOC runs OpenCode on your Mac. On an Apple M3 or newer with at least 64 GiB of unified memory and macOS 26.4 or later, it selects [Qwen4 with Splash](docs/splash.md).
+Other supported Macs use [Qwen 3.8 with LM Studio](docs/why.md).
 
-The profile keeps inference on the Mac. It gives a system prompt for Qwen and generation control. It uses automatic context compaction. It connects the Context7 and `gh_grep` MCP servers for documentation and open-code examples.
-
-For Splash inference, use `--backend splash`. Splash selects 8-bit weights on Macs with 64 GiB or more of unified memory and 4-bit weights on the other Macs with less memory. See [Splash install and validation](docs/splash.md) for the install, the agent launchers, and diagnostics. The profile uses LM Studio unless you select Splash.
+The Coder uses Context7 and `gh_grep` for documentation and source code. The model runs locally.
 
 ## First steps
 
@@ -20,7 +18,7 @@ cd QwenOC
 ./install.command
 ```
 
-`install.command` installs LM Studio, OpenCode, and the model. It selects the correct tier from your unified memory and loads the model with MTP.
+The installer selects the model, starts the server and checks both agent profiles.
 
 ## Contents
 
@@ -43,7 +41,7 @@ cd QwenOC
 
 - An Apple Silicon Mac
 - 32 GiB or more of unified memory. 48 GiB and 64 GiB select the next tier.
-- 22 GiB to 35 GiB of free space before you get the model, by tier
+- Space for the model files and the runtime cache. See the requirements for the selected model.
 - [Homebrew](https://brew.sh/)
 - Internet access during the install, Google authorization, and MCP use
 
@@ -57,17 +55,9 @@ cd QwenOC
 ./install.command
 ```
 
-Start `install.command` as many times as necessary. It:
+For Qwen4, the installer gets the model, the vision file and the DFlash 2 draft. The first download is approximately 37 GB. Splash uses the same files on subsequent starts.
 
-1. Checks the Mac for Apple Silicon and selects the tier from the unified memory.
-2. Installs LM Studio, OpenCode through `anomalyco/tap/opencode-v2`, and `jq` when necessary.
-3. Makes sure that LM Studio can use `--speculative-draft-mtp`.
-4. Gets the correct GGUF quantization for the tier when necessary: Q8_0, Q6_K, or Q4_K_M.
-5. Starts the LM Studio API server.
-6. Loads the model with MTP and the tier context.
-7. Does the full live-runtime doctor check.
-
-If a different Qwen 3.8 quantization is selected, `install.command` opens LM Studio. It identifies the source to select in My Models > Qwen3.8 27B > Variants.
+To select LM Studio explicitly, use `--backend local` with the installer, launcher and doctor. The [LM Studio profiles](docs/why.md) use Qwen 3.8 and MTP.
 
 ## Start the agents
 
@@ -100,7 +90,7 @@ Open `launch-bureaucrat.command` and select your work location:
 
 Do the Chrome session and Google Workspace authorization before the first start. See [Bureaucrat install](docs/bureaucrat-setup.md).
 
-When an OpenCode session ends, the launcher removes the Qwen model from unified memory and stops the LM Studio server if it started it.
+When an OpenCode session ends, the launcher removes the Qwen model from unified memory and stops the server if it started it.
 
 ## Verify the installation
 
@@ -116,25 +106,15 @@ Start the diagnostics against the adjustments in a selected project:
 ./doctor.command ~/Development/my-project
 ```
 
-The doctor does not change the installation. If LM Studio is stopped, it verifies the installation and adjustments and reports that it did not do the live-model check. To make sure that the live API and the correct MTP model are available:
+The doctor checks the selected model and both agent profiles. If the server is stopped, the doctor skips the live checks.
+
+To verify the active server and the Coder MCP connections, run this command.
 
 ```bash
 ./doctor.command --require-live ~/Development/my-project
 ```
 
-The doctor does not start, load, or stop LM Studio. `install.command` uses `--require-live` after it starts and loads. The runtime launchers start and clean up their sessions.
-
-The doctor checks:
-
-- Mac architecture and unified memory
-- Necessary commands and minimum OpenCode release
-- RAM-to-tier selection and the tier data
-- Correct GGUF installation and LM Studio source selection
-- Live tier context, Flash Attention, and `speculative_draft_mtp: true` when the runtime is available or `--require-live` is selected
-- OpenCode model, agent, compaction, and MCP adjustments in the project
-- Gmail and each Drive account authorization against the correct scope contract
-- Live Context7 and `gh_grep` connections
-- Live Bureaucrat Gmail, Drive, and Chrome MCP transport start. Verify the Drive account with `/connect`. Verify Gmail with a safe read request.
+The LM Studio check also verifies the model source, MTP, Google scopes and Bureaucrat MCP connections.
 
 The launcher also gives the same check:
 
@@ -145,10 +125,11 @@ The launcher also gives the same check:
 ## Agent controls
 
 - `qwen-local` is the primary agent.
-- Push `Ctrl+T` in OpenCode to cycle the reasoning effort: `low`, `medium`, or `xhigh`. `medium` is the primary value.
+- Use `Ctrl+T` to change the reasoning effort. The Coder uses `high` for Qwen4 and `medium` for Qwen 3.8.
+
 - Start `/finish` to continue a task until it obeys its acceptance criteria and tests.
 - Start `/verify` for the last repository changes and a test check.
-- Automatic compaction uses `compaction.buffer` with a 32,000, 16,384, or 8,192-token limit for the selected tier.
+- Automatic compaction uses `compaction.buffer` with a limit of 32,768 tokens for the full Qwen4 context.
 - The provider uses one 30-min request limit. It does not set a short SSE limit for a long request.
 
 The model request sets the generation. The source code in `plugins/coder/` adds the task, the test results, the open failures, and the next step to the compaction context.
@@ -180,7 +161,7 @@ For a complete document review, use the shared command with explicit file paths.
 
 ## Runtime limits
 
-Each tier uses one OpenCode session and one LM Studio inference slot. The launcher uses a one-session lock. It reports the PID of the open session and does not start a new session.
+The launchers use one session lock for both servers.
 
 If OpenCode reports `SSE read timed out`, close the open profile session and start it again through `launch-opencode.command`. The doctor reports more than one open profile session as a failure.
 
@@ -190,11 +171,11 @@ The profile does not load skills from `.claude/skills`. A skill in `.agents/skil
 
 OpenCode reads adjustments from the launcher, the Mac, and the project. The launcher adjustments override the Mac and project adjustments. Each launcher uses `--standalone` with the selected model and agent in `OPENCODE_CONFIG_CONTENT`. The doctor reads the v2 source data and verifies the model, agent, compaction limit, and MCP adjustments. An organization config can override all the other adjustments.
 
-QwenOC connects to the local LM Studio API at `http://127.0.0.1:1234`. OpenCode keeps sessions local. Context7 and `gh_grep` make network requests when used.
+Splash uses `http://127.0.0.1:8000`. LM Studio uses `http://127.0.0.1:1234`.
 
 ## Security
 
-QwenOC keeps inference on the Mac. It connects to the local LM Studio API at `http://127.0.0.1:1234`. OpenCode keeps sessions local.
+QwenOC keeps inference on the Mac. OpenCode keeps sessions local.
 
 Context7 and `gh_grep` make network requests when used. The Bureaucrat connects to Google with the scopes in the contract. See [Bureaucrat install](docs/bureaucrat-setup.md) for the scope contract.
 
@@ -227,7 +208,9 @@ plugins/bureaucrat/             Native v2 Bureaucrat source code
 
 The license for the code and adjustments in this repository is the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use is not in the license. For commercial use, contact legal@mprlab.com. See [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md).
 
-You get the model from [lmstudio-community/Qwen3.8-27B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.8-27B-GGUF). The model comes from `Qwen/Qwen3.8-27B` with the Apache-2.0 license on its model repository. LM Studio and OpenCode keep their licenses.
+Splash gets [Qwen4](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) and the [DFlash 2 draft](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2).
+
+LM Studio gets the model from [lmstudio-community/Qwen3.8-27B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.8-27B-GGUF). The model comes from `Qwen/Qwen3.8-27B` with the Apache-2.0 license on its model repository. LM Studio and OpenCode keep their licenses.
 
 QwenOC is a project by its contributors. It has no connection to Qwen, OpenCode, or LM Studio.
 

@@ -1,68 +1,33 @@
 # Splash inference
 
-QwenOC selects a Splash model from the physical memory at each start.
-The model map is [`configs/splash-models.json`](../configs/splash-models.json).
+QwenOC selects Splash on an Apple M3 or newer with at least 64 GiB of unified memory and macOS 26.4 or later.
+The [model map](../configs/splash-models.json) sets the model and context limit.
 
-| Unified memory | Model | Quantization |
-| --- | --- | --- |
-| 64 GiB or more | `unsloth/Qwen3.8-27B-GGUF:Q8_0` | 8-bit |
-| 36–63 GiB | `incoai/Qwen3.8-27B-Splash` | 4-bit |
+| Unified memory | Splash model | Maximum context | Coder reasoning effort |
+| --- | --- | ---: | --- |
+| 64 GiB or more | `unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` | 131,072 | `high` |
+| 36 to 63 GiB with `--backend splash` | `incoai/Qwen3.8-27B-Splash` | 262,144 | `medium` |
 
-Both models use DFlash 2.
-The Q8_0 target weights require approximately 27.1 GiB, plus the draft, vision weights, and prepared cache.
-Splash sets the context limit from available memory at startup.
-The 4-bit package contains the target weights, draft, vision encoder, and tokenizer.
-The LM Studio model map remains separate.
+## Install and start
 
-The [Splash README](https://github.com/incoai/splash) defines the runtime interface.
-The [model card](https://huggingface.co/incoai/Qwen3.8-27B-Splash) describes the package.
-The [GGUF documentation](https://github.com/incoai/splash/blob/main/DEVELOPMENT.md#gguf-targets) lists Q8_0 support.
-QwenOC selects `Q8_0` for the 64 GiB profile.
+Use [Splash 1.8.1](https://github.com/incoai/splash/releases/tag/1.8.1) and [OpenCode 2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1).
+The installer uses Homebrew to install missing tools. To update existing installations, run this command.
 
-As of September 25, 2026, direct GGUF support is on upstream `main` and awaits the release after 1.0.2.
-The installed CLI must advertise GGUF support in `splash serve --help` before QwenOC starts a Q8_0 model.
-An older CLI produces an upgrade error.
-An existing ready server with the exact Q8_0 model can operate without a local CLI upgrade.
+```bash
+brew upgrade incoai/tap/splash anomalyco/tap/opencode-v2
+```
 
-## Requirements
+Run the installer once. Then start the agent for your project.
 
-Splash requires Apple M3 or newer, macOS 26.4 or later, and at least 36 GB of unified memory.
-Inco recommends at least 48 GB. The 4-bit package download is approximately 17.4 GB.
-The installer requires Homebrew and internet access.
-Splash checks its runtime requirements and available memory at startup.
+```bash
+bash install.command --backend splash
+bash launch-coder.command --backend splash ~/Development/my-project
+bash launch-bureaucrat.command --backend splash ~/Documents/OfficeWorkspace
+```
 
-These requirements describe the runtime. They do not require physical devices for development or acceptance.
-
-## Install and launch
-
-For Q8_0, first install a Splash build with direct GGUF support.
-Until the next release, follow the upstream [source build instructions](https://github.com/incoai/splash/blob/main/DEVELOPMENT.md#build-and-run).
-Add that build directory to `PATH` before the Homebrew directories.
-Check that `splash serve --help` describes GGUF model variants.
-The QwenOC installer installs the Homebrew formula when Splash is absent.
-It does not build upstream `main` or upgrade an existing installation.
-
-1. Run the installer:
-
-   ```bash
-   bash install.command --backend splash
-   ```
-
-   The installer installs missing Splash, OpenCode, Node.js, and jq dependencies.
-   Splash downloads and prepares the selected model and draft on the first run.
-   The installer checks the runtime and both agent configurations.
-   It stops the server if it started that server.
-
-2. Launch the required agent:
-
-   ```bash
-   bash launch-coder.command --backend splash ~/Development/my-project
-   bash launch-bureaucrat.command --backend splash ~/Documents/OfficeWorkspace
-   ```
-
-   Bureaucrat retains its Google authorization and Chrome requirements.
-   `launch-opencode.command` also accepts `--backend splash`.
-   The default backend remains LM Studio.
+The Qwen4 download includes 35.2 GB of weights, a vision file and a DFlash 2 draft.
+Allow space for the runtime cache. Splash uses INT8 for the KV cache.
+The Bureaucrat requires [Google and Chrome setup](bureaucrat-setup.md).
 
 ## Runtime behavior
 
@@ -78,23 +43,14 @@ If startup fails, the last 80 log lines appear in the terminal.
 The launcher checks readiness, the exact model ID, and the reported context limit before it starts OpenCode.
 If an existing server has the wrong model or credentials, the launcher stops with an error.
 
-QwenOC uses the server context limit for OpenCode.
-The output allowance is one quarter of that limit, with a maximum of 32,768 tokens.
-The input allowance is the context limit minus the output allowance.
-The compaction reserve equals the output allowance.
-The main model, auxiliary model, and selected agent use Splash.
+QwenOC uses the smaller of the server context and the limit in the model map.
+At 131,072 tokens, the input limit is 98,304 tokens. The output limit and the compaction reserve are each 32,768 tokens.
+For smaller contexts, QwenOC reserves one quarter of the context for output.
 
-The reasoning variants are `none`, `low`, `medium`, and `xhigh`.
-Coder starts with `medium`. Bureaucrat starts with `low`.
-Both agents use `top_k=20` with Splash. Splash 1.0 accepts values from 1 to 32.
+Qwen4 accepts `none`, `low`, `high` and `xhigh` through Splash. The Bureaucrat starts with `low`.
+Both agents use `top_k=20` and the Chat Completions API.
 
-QwenOC uses the OpenAI-compatible Chat Completions API and preserves the existing role tools and prompts.
-Splash provides DFlash 2 speculative decoding. The LM Studio MTP options do not apply.
-
-The local backends share a session lock.
-When OpenCode exits, the launcher stops only the Splash process that it started.
-A server that was already active remains active.
-The OpenCode exit status remains available to the caller.
+The launchers share a session lock. When OpenCode exits, the launcher stops only the server that it started.
 
 ## Port, authentication, and cache
 
@@ -128,23 +84,20 @@ To require an active server, use:
 bash doctor.command --backend splash --require-live ~/Development/my-project
 ```
 
-The doctor checks readiness, model identity, context limits, and both resolved agent configurations.
-It does not start a server or send an inference request.
-It does not qualify Google authorization or Chrome connections in Splash mode.
-The Bureaucrat launcher retains those checks before an agent session.
+The doctor checks the model ID, the context limit and both agent profiles.
+With `--require-live`, it also checks the Context7 and `gh_grep` connections in one temporary OpenCode session.
+It does not send an inference request. The Bureaucrat launcher checks Google authorization and Chrome before the session starts.
 
-Run the repository checks with `make ci`. The test command requires `uv`.
-The tests use the public shell commands, a local HTTP protocol server, and controlled external CLI responses.
-Simulated memory values verify Q8_0 selection at 64 GiB and 96 GiB, plus the 4-bit selection below 64 GiB.
-The tests also check the older CLI error and rejection of a different active model.
-They cover configuration, authentication, model rejection, context limits, process ownership, and exit status.
-The protocol tests do not measure actual Splash generation quality, throughput, or memory use.
+## Local coding test
 
-OpenCode 1.18.31 also passed a separate streamed-response check against the local HTTP protocol server.
-That check verified the model ID, `reasoning_effort`, `top_k`, and response text.
-The new guide passed the mechanical language check. Existing README language findings remain outside the changed text.
-The Governor check reports existing policy and guide drift, plus a missing Python guide.
-These governance findings do not indicate a Splash runtime test failure.
+On December 13, 2026, the Coder corrected a Python function that merges overlapping intervals.
+It read the source and tests, changed the function and ran the tests.
+The tests failed before the change and passed after it.
 
-The current backend choices are `local` and `splash`.
-Before implementation, the launcher integration test failed with `Unknown backend: splash`.
+The Mac used an M5 Pro with 64 GiB of unified memory, Splash 1.8.1 and OpenCode 2.5.1.
+Splash reported a 131,072-token context, INT8 KV cache and `high` reasoning effort.
+
+The eight requests with tools generated 1,828 tokens at approximately 140 tokens per second.
+This rate divides the output tokens by the sum of the generation times.
+It excludes prompt processing, tool execution and the separate request without tools.
+The test used one task. It does not measure a speed difference from Qwen 3.8.

@@ -8,7 +8,7 @@ source "$PROFILE_DIR/scripts/profile.sh"
 usage() {
   printf 'Usage: %s [--backend local|splash] [project-directory] [-- OpenCode options]\n' "$0"
   printf '       %s [--backend local|splash] --doctor [--require-live] [project-directory]\n' "$0"
-  printf 'Local is the default. Splash selects Q8_0 at 64 GiB or more, and 4-bit below 64 GiB.\n'
+  printf 'The default is Qwen4 on Apple M3 or newer with 64 GiB or more and macOS 26.4 or later. Other Macs use LM Studio.\n'
 }
 
 RUN_DOCTOR=0
@@ -32,6 +32,7 @@ while (( $# > 0 )); do
     *) break ;;
   esac
 done
+select_default_backend
 case "$INFERENCE_BACKEND" in
   local|splash) ;;
   *) printf 'Unknown backend: %s. Choose local or splash.\n' "$INFERENCE_BACKEND" >&2; exit 2 ;;

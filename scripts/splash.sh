@@ -3,8 +3,8 @@
 SPLASH_FORMULA="incoai/tap/splash"
 SPLASH_URL="http://127.0.0.1:8000"
 SPLASH_MODEL_MAP="$PROFILE_ROOT/configs/splash-models.json"
-SPLASH_MAX_CONTEXT=262144
 SPLASH_STARTUP_SECONDS=1800
+SPLASH_QWEN4_VERSION=1.8.1
 SPLASH_SERVER_PID=""
 SPLASH_LOG_FILE=""
 
@@ -41,11 +41,13 @@ check_splash_model_support() {
   if [[ "$MODEL_FORMAT" != "gguf" ]]; then
     return 0
   fi
-  local help
+  local help version
   if ! help="$(splash serve --help 2>&1)" || [[ "$help" != *GGUF* ]]; then
     printf 'The installed Splash CLI cannot load the selected GGUF model: %s.\n' "$MODEL_ID" >&2
-    printf 'Install a Splash build with direct GGUF support from https://github.com/incoai/splash.\n' >&2
-    printf 'The maintainer confirmed this feature on main for the release after 1.0.2.\n' >&2
+    return 3
+  fi
+  if ! version="$(splash --version)" || ! version_at_least "${version#Splash }" "$SPLASH_QWEN4_VERSION"; then
+    printf 'Qwen4 needs Splash %s or later. Run brew upgrade %s.\n' "$SPLASH_QWEN4_VERSION" "$SPLASH_FORMULA" >&2
     return 3
   fi
 }
@@ -61,7 +63,7 @@ initialize_splash_profile() {
       return 3
     fi
   done
-  local profile
+  local profile name
   if ! DETECTED_MEMORY_GIB="$(physical_memory_gib)" || [[ ! "$DETECTED_MEMORY_GIB" =~ ^[0-9]+$ ]]; then
     printf 'Could not detect physical memory for the Splash model selection.\n' >&2
     return 2
@@ -69,13 +71,15 @@ initialize_splash_profile() {
   if ! profile="$(jq -er --argjson memory "$DETECTED_MEMORY_GIB" '
     map(select(.min_memory_gib <= $memory)) | max_by(.min_memory_gib) |
     select(.model | type == "string") |
-    [.model, .quantization, .format] | @tsv
+    select(.max_context | type == "number") |
+    select(.effort == "high" or .effort == "medium") |
+    [.model, .quantization, .format, .name, .effort, .max_context] | @tsv
   ' "$SPLASH_MODEL_MAP")"; then
     printf 'No Splash model profile for %s GiB. Check %s.\n' "$DETECTED_MEMORY_GIB" "$SPLASH_MODEL_MAP" >&2
     return 2
   fi
-  IFS=$'\t' read -r MODEL_ID MODEL_QUANTIZATION MODEL_FORMAT <<<"$profile"
-  MODEL_DISPLAY_NAME="Qwen 3.8 27B Splash $MODEL_QUANTIZATION + DFlash 2"
+  IFS=$'\t' read -r MODEL_ID MODEL_QUANTIZATION MODEL_FORMAT name SPLASH_EFFORT SPLASH_MAX_CONTEXT <<<"$profile"
+  MODEL_DISPLAY_NAME="$name Splash $MODEL_QUANTIZATION + DFlash 2"
   OPENCODE_MODEL="splash/$MODEL_ID"
   PROFILE_TIER="splash"
   # Offline diagnostics use a bounded profile; launch always reads the live limit.
@@ -99,7 +103,7 @@ splash_is_listening() {
 }
 
 read_splash_runtime() {
-  local models status context
+  local models context
   if ! splash_api /ready | jq -e '.status == "ready"' >/dev/null; then
     printf 'The service at %s is not a ready Splash server. Check the process using this address.\n' "$SPLASH_URL" >&2
     return 5
@@ -109,13 +113,12 @@ read_splash_runtime() {
     printf 'Splash at %s must serve %s. Check the model and SPLASH_API_KEY.\n' "$SPLASH_URL" "$MODEL_ID" >&2
     return 5
   fi
-  if ! status="$(splash_api /status)" || ! context="$(jq -er \
-    --arg model "$MODEL_ID" --argjson maximum "$SPLASH_MAX_CONTEXT" '
-      select(.ready == true and .instance.model == $model) |
-      .maximum_context_tokens |
+  if ! context="$(jq -er \
+    --argjson maximum "$SPLASH_MAX_CONTEXT" '
+      .data[0].context_length |
       select(type == "number") |
-      select(. == floor and . >= 4096 and . <= $maximum)
-    ' <<<"$status")"; then
+      select(. == floor and . >= 4096) | [., $maximum] | min
+    ' <<<"$models")"; then
     printf 'Splash at %s did not report a valid ready context limit for %s.\n' "$SPLASH_URL" "$MODEL_ID" >&2
     return 5
   fi
@@ -127,14 +130,14 @@ read_splash_runtime() {
 
 splash_config_content() {
   jq -c --arg model "$MODEL_ID" --arg selection "$OPENCODE_MODEL" \
-    --arg name "$MODEL_DISPLAY_NAME" --arg endpoint "$SPLASH_URL/v1" \
+    --arg effort "$SPLASH_EFFORT" --arg name "$MODEL_DISPLAY_NAME" --arg endpoint "$SPLASH_URL/v1" \
     --argjson context "$CONTEXT_LENGTH" --argjson output "$OUTPUT_LIMIT" '
     .policies = [
       {action: "provider.use", resource: "*", effect: "deny"},
       {action: "provider.use", resource: "splash", effect: "allow"}
     ] |
     .model = $selection |
-    .agents |= with_entries(.value.model = ($selection + (if .key == "qwen-bureaucrat" then "#low" else "#medium" end))) |
+    .agents |= with_entries(.value.model = ($selection + (if .key == "qwen-bureaucrat" then "#low" else "#" + $effort end))) |
     .providers = {splash: {
       package: "@opencode/ai/providers/openai-compatible", name: "Splash",
       settings: {baseURL: $endpoint, apiKey: "{env:SPLASH_API_KEY}", timeout: 1800000},
@@ -143,10 +146,10 @@ splash_config_content() {
         capabilities: {tools: true, input: ["text", "image", "pdf"], output: ["text"]},
         compatibility: {reasoningField: "reasoning_content", maxTokensField: "max_tokens"},
         limit: {context: $context, input: ($context - $output), output: $output},
-        body: {reasoning_effort: "medium", top_k: 20,
+        body: {reasoning_effort: $effort, top_k: 20,
                temperature: .providers.lmstudio.models["qwen3.8-27b"].body.temperature,
                top_p: .providers.lmstudio.models["qwen3.8-27b"].body.top_p},
-        variants: ["none", "low", "medium", "xhigh"] | map({id: ., body: {reasoning_effort: .}})
+        variants: ["none", "low", $effort, "xhigh"] | map({id: ., body: {reasoning_effort: .}})
       }}
     }} |
     .compaction.buffer = $output
@@ -192,7 +195,11 @@ start_splash_session() {
   printf 'Starting Splash with %s (%s GiB detected). The first run downloads and prepares the model and draft.\n' \
     "$MODEL_ID" "$DETECTED_MEMORY_GIB"
   printf 'Splash log: %s\n' "$SPLASH_LOG_FILE"
-  splash serve --model "$MODEL_ID" </dev/null >"$SPLASH_LOG_FILE" 2>&1 &
+  local serve_args=(serve --model "$MODEL_ID")
+  if [[ "$MODEL_FORMAT" == "gguf" ]]; then
+    serve_args+=(--max-context "$SPLASH_MAX_CONTEXT" --kv-format int8)
+  fi
+  splash "${serve_args[@]}" </dev/null >"$SPLASH_LOG_FILE" 2>&1 &
   SPLASH_SERVER_PID=$!
   local started_at="$SECONDS"
   while (( SECONDS - started_at < SPLASH_STARTUP_SECONDS )); do

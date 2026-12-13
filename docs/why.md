@@ -1,4 +1,6 @@
-# Why this structure
+# LM Studio profiles
+
+This guide applies to `--backend local`. For Qwen4, see [Splash](splash.md).
 
 QwenOC gives a person a coding agent that works on the Mac. It does not select the smallest model or the fastest generation rate alone. It selects the maximum precision for the available unified memory. It increases generation speed with MTP speculative decoding and the Apple Silicon runtime.
 
@@ -85,17 +87,17 @@ The model is only one part of an agent. [OpenCode gives each agent its prompt, m
 
 QwenOC gives a range. It uses Q8 local inference when the unified memory is sufficient. It uses the same 27B model with less precision on 48 GiB and 32 GiB Macs. It gives fast generation for long coding work. It shows which tier has the measurements.
 
-## Tested config
+## Previous LM Studio measurements
 
 - An Apple Silicon Mac with 64 GiB unified memory
 - macOS 26.6.2
 - LM Studio 0.4.21+2
 - LM Studio llama.cpp runtime 2.28.2
-- OpenCode 2.2.5 for this config and the CLI integration tests
+- OpenCode 2.2.5 for the previous CLI integration tests
 - Qwen 3.8 27B GGUF Q8_0, approximately 30 GB of storage
 - 131,072-token context, full GPU offload, Flash Attention, one inference slot, and one OpenCode session
 - MTP speculative decoding with the MTP head from the model. The measured draft-token acceptance rate is 92.24%
 
-The recorded inference measurements used OpenCode 1.18.17. This config uses OpenCode 2.2.5 and its v2 schema. The CLI integration tests use the installed OpenCode and a local HTTP server. The tests include the 2 agents, each tier, and the request data. They do not measure inference speed.
+The recorded inference measurements used OpenCode 1.18.17. The current config uses OpenCode 2.5.1 and its v2 schema. The CLI integration tests use the installed OpenCode and a local HTTP server. The tests include the 2 agents, each tier, and the request data. They do not measure inference speed.
 
 This repository has the config and the code. `install.command` gets the model from LM Studio. The tests include the 48 GiB Q6_K and 32 GiB Q4_K_M tiers. They do not measure inference speed.
