@@ -20,7 +20,14 @@ cd QwenOC
 ./install.command
 ```
 
-The installer selects the model, starts the server and checks both agent profiles.
+The installer selects the model, starts the server, verifies both agent profiles and installs the terminal commands.
+
+| Command | What opens |
+| --- | --- |
+| `qwen-coder` | Qwen The Coder in the current directory |
+| `qwen-bureaucrat` | Qwen The Bureaucrat in `~/Documents/OfficeWorkspace` |
+| `qwen-oc` | The same profile and directory as `qwen-coder` |
+| `opencode` | The standard OpenCode CLI with its own settings |
 
 ## Contents
 
@@ -50,13 +57,16 @@ The installer selects the model, starts the server and checks both agent profile
 
 ## Install
 
-Get the repository, move to it, and start `install.command`:
+For a new installation, follow the [first steps](#first-steps).
+If you already have QwenOC, run this command from the repository to install only the shortcuts.
 
 ```bash
-git clone https://github.com/tyemirov/QwenOC.git
-cd QwenOC
-./install.command
+./install.command --launchers-only
 ```
+
+The shortcuts in `~/.local/bin` link to this repository. Keep the repository in place.
+If the shell cannot find the commands, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` and open a new terminal.
+The installer preserves existing commands. If a name is in use, it reports the path and stops.
 
 On the first start, Splash downloads approximately 53 GB for the Qwen4 weights, vision file and DFlash 2 draft.
 Splash reuses these files on subsequent starts.
@@ -71,10 +81,10 @@ When OpenCode exits, the launcher stops only the server it started. The model fi
 
 ### Qwen The Coder
 
-Open `launch-coder.command` (or `launch-opencode.command`) and select a project location, or start the launcher with a project:
+Run `qwen-coder` in a project directory or supply the path.
 
 ```bash
-./launch-coder.command ~/Development/my-project
+qwen-coder ~/Development/my-project
 ```
 
 - Works on coding, repository work, LSP, and automatic tests.
@@ -83,10 +93,10 @@ Open `launch-coder.command` (or `launch-opencode.command`) and select a project 
 
 ### Qwen The Bureaucrat
 
-Open `launch-bureaucrat.command` and select your work location:
+Run `qwen-bureaucrat` for the default workspace or supply a different path.
 
 ```bash
-./launch-bureaucrat.command ~/Documents/OfficeWorkspace
+qwen-bureaucrat ~/Documents/OfficeWorkspace
 ```
 
 - Works on Gmail, Google Drive, and Google Sheets.
