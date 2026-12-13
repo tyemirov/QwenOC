@@ -5,10 +5,50 @@ set -euo pipefail
 PROFILE_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$PROFILE_DIR/scripts/profile.sh"
 
+install_launchers() {
+  local bin="$HOME/.local/bin" i link target
+  local names=(qwen-coder qwen-bureaucrat qwen-oc)
+  local scripts=(launch-coder.command launch-bureaucrat.command launch-coder.command)
+  mkdir -p "$bin"
+  # Check the entire set before creating any links.
+  for i in "${!names[@]}"; do
+    link="$bin/${names[$i]}"
+    target="$PROFILE_DIR/${scripts[$i]}"
+    if [[ ! -f "$target" ]]; then
+      printf 'Missing QwenOC launcher: %s\n' "$target" >&2
+      return 3
+    fi
+    if [[ -L "$link" && "$(readlink "$link")" == "$target" ]]; then
+      continue
+    fi
+    if [[ -e "$link" || -L "$link" ]]; then
+      printf 'Cannot install QwenOC launchers. Another command occupies %s.\n' "$link" >&2
+      return 3
+    fi
+  done
+  for i in "${!names[@]}"; do
+    link="$bin/${names[$i]}"
+    if [[ ! -L "$link" ]]; then
+      ln -s "$PROFILE_DIR/${scripts[$i]}" "$link"
+    fi
+  done
+  printf 'QwenOC launchers in %s: qwen-coder, qwen-bureaucrat, qwen-oc\n' "$bin"
+  case ":${PATH}:" in
+    *":$bin:"*) ;;
+    *) printf 'Add this line to your shell profile and open a new terminal:\n  export PATH="$HOME/.local/bin:$PATH"\n' ;;
+  esac
+}
+
+if [[ $# -eq 1 && "$1" == --launchers-only ]]; then
+  install_launchers
+  exit 0
+fi
+
 while (( $# > 0 )); do
   case "$1" in
     --help|-h)
-      printf 'Usage: %s [--backend local|splash]\n' "$0"
+      printf 'Usage: %s [--backend local|splash] | --launchers-only\n' "$0"
+      printf 'Use --launchers-only to install terminal commands without starting a model.\n'
       printf 'Local installs LM Studio. Splash selects its model from physical memory.\n'
       exit 0
       ;;
@@ -50,7 +90,8 @@ if [[ "$INFERENCE_BACKEND" == "splash" ]]; then
   initialize_inference_backend splash
   start_splash_session
   /bin/bash "$PROFILE_DIR/doctor.command" --backend splash --require-live "$PROFILE_DIR"
-  printf '\nSplash setup complete. Launch with --backend splash.\n'
+  install_launchers
+  printf '\nSplash setup complete.\n'
   exit 0
 fi
 
@@ -185,6 +226,5 @@ fi
 
 /bin/bash "$PROFILE_DIR/doctor.command" --backend local --require-live "$PROFILE_DIR"
 
-printf '\nInstallation complete. Launch either agent:\n'
-printf '  Coder:      %s/launch-coder.command [project-directory]\n' "$PROFILE_DIR"
-printf '  Bureaucrat: %s/launch-bureaucrat.command [workspace-directory]\n' "$PROFILE_DIR"
+install_launchers
+printf '\nInstallation complete.\n'

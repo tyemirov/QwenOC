@@ -189,8 +189,12 @@ resolve_chrome_bin() {
   local chrome_bin
   local lookup_script
 
-  lookup_script="POSIX path of (path to application id \"$CHROME_APPLICATION_ID\")"
-  application_path="$(osascript -e "$lookup_script" 2>/dev/null || true)"
+  # Resolve the installed bundle without sending an event to a running Chrome process.
+  lookup_script='ObjC.import("AppKit"); function run(args) {
+    const url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier(args[0]);
+    if (url && !url.isNil()) return url.path.js;
+  }'
+  application_path="$(osascript -l JavaScript -e "$lookup_script" "$CHROME_APPLICATION_ID")" || return 1
   [[ -n "$application_path" ]] || return 1
   chrome_bin="${application_path%/}/Contents/MacOS/Google Chrome"
   [[ -x "$chrome_bin" ]] || return 1

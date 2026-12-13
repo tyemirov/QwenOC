@@ -266,10 +266,49 @@ class TestSplash:
         assert result.returncode != 0
         assert not Path(self.harness.environment['TEST_SPLASH_LIFECYCLE']).exists()
 
+    def test_launchers_only_is_repeatable_and_preserves_opencode(self):
+        bin_dir = Path(self.harness.environment['HOME']) / '.local/bin'
+        bin_dir.mkdir(parents=True)
+        (bin_dir / 'opencode').write_text('original')
+        for _ in range(2):
+            result = self.harness.invoke('--launchers-only', command='install.command')
+            assert result.returncode == 0, result.stderr
+        assert not self.harness.calls_for('opencode')
+        assert not self.harness.calls_for('lms')
+        assert not self.harness.calls_for('brew')
+        assert (bin_dir / 'opencode').read_text() == 'original'
+        for name in ['qwen-coder', 'qwen-oc']:
+            result = self.harness.invoke('--backend=splash', '--', '--theme', 'my theme', command=str(bin_dir / name))
+            assert result.returncode == 0, result.stderr
+            assert Path(self.harness.record()['cwd']) == self.harness.directory.resolve()
+            assert self.harness.record()['arguments'][-2:] == ['--theme', 'my theme']
+        result = self.harness.invoke('--help', command=str(bin_dir / 'qwen-bureaucrat'))
+        assert result.returncode == 0, result.stderr
+        assert '--reauthorize' in result.stdout
+
+    @pytest.mark.parametrize('kind', ['file', 'link'])
+    def test_launcher_conflicts_preserve_existing_commands(self, kind):
+        bin_dir = Path(self.harness.environment['HOME']) / '.local/bin'
+        bin_dir.mkdir(parents=True)
+        existing = bin_dir / 'qwen-bureaucrat'
+        if kind == 'link':
+            existing.symlink_to('another-tool')
+        else:
+            existing.write_text('original')
+        result = self.harness.invoke('--launchers-only', command='install.command')
+        assert result.returncode != 0
+        assert str(existing) in result.stderr
+        assert list(bin_dir.iterdir()) == [existing]
+        if kind == 'link':
+            assert os.readlink(existing) == 'another-tool'
+        else:
+            assert existing.read_text() == 'original'
+
     def test_installer_and_alias_use_splash(self):
         result = self.harness.invoke('--backend=splash', command='install.command')
         assert result.returncode == 0, result.stderr
         assert not self.harness.calls_for('lms')
+        assert (Path(self.harness.environment['HOME']) / '.local/bin/qwen-coder').is_symlink()
         result = self.harness.invoke('--backend=splash', str(self.harness.target), command='launch-opencode.command')
         assert result.returncode == 0, result.stderr
         assert self.harness.record()['config']['model'] == 'splash/' + MODEL
@@ -338,7 +377,7 @@ class TestSplash:
         chrome_data.mkdir(parents=True)
         (chrome_data / 'DevToolsActivePort').write_text('9222\n/devtools/browser/test\n')
         with self.harness.shell_environment.open('a') as script:
-            script.write(f'osascript() {{ printf "%s\\n" "{chrome_app}/"; }}\nexport -f osascript\n')
+            script.write(f'osascript() {{ [[ "$*" == *"NSWorkspace"* ]] || return 1; printf "%s\\n" "{chrome_app}/"; }}\nexport -f osascript\n')
             script.write("awk() { if [[ \"$1\" == '{print $NF}' ]]; then printf '144.0.0\\n'; else command awk \"$@\"; fi; }\nexport -f awk\n")
             script.write('pgrep() { [[ "$*" == "-x Google Chrome" ]]; }\nexport -f pgrep\n')
             script.write('gcloud() { return 0; }\nexport -f gcloud\n')

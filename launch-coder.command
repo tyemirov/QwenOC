@@ -2,7 +2,8 @@
 
 set -euo pipefail
 
-PROFILE_DIR="$(cd "$(dirname "$0")" && pwd)"
+LAUNCHER_PATH="$(realpath "$0")"
+PROFILE_DIR="$(dirname "$LAUNCHER_PATH")"
 source "$PROFILE_DIR/scripts/profile.sh"
 
 usage() {
@@ -58,6 +59,8 @@ fi
 if [[ -n "${1:-}" && "${1:-}" != "--" ]]; then
   PROJECT_DIR="$1"
   shift
+elif [[ "${0##*/}" == qwen-coder || "${0##*/}" == qwen-oc ]]; then
+  PROJECT_DIR="$PWD"
 else
   CURRENT_REPO="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null || true)"
   DEFAULT_PROJECT="${CURRENT_REPO:-$HOME/Documents/Projects}"
