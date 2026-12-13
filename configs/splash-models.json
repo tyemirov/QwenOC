@@ -1,11 +1,13 @@
 [
   {
     "min_memory_gib": 64,
-    "model": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
-    "quantization": "UD-Q4_K_M",
+    "model": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K",
+    "quantization": "UD-Q6_K",
     "format": "gguf",
     "name": "Qwen4 35B A3B",
     "effort": "high",
+    "coder_effort": "xhigh",
+    "bureaucrat_effort": "high",
     "max_context": 131072
   },
   {
@@ -15,6 +17,8 @@
     "format": "splash",
     "name": "Qwen 3.8 27B",
     "effort": "medium",
+    "coder_effort": "medium",
+    "bureaucrat_effort": "low",
     "max_context": 262144
   }
 ]
